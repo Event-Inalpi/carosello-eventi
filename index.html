@@ -41,25 +41,25 @@ html,body{height:100%;margin:0;background:#000;overflow:hidden}
 .track{will-change:transform;backface-visibility:hidden}
 
 /* ===== riquadro: 850 x 643 px, passo 711 px ===== */
-.card{position:relative;width:850px;height:643px;margin:0 0 68px 55px;background:#000;color:#fff;overflow:hidden;container-type:inline-size;--a:#0a6fc2}
-.stripe-l{position:absolute;left:0;top:0;bottom:0;width:1.65cqw;background:var(--a)}
-.stripe-b{position:absolute;left:0;right:0;bottom:0;height:4.6cqw;background:var(--a)}
-.head{position:absolute;left:0;right:0;top:0;height:13.4cqw;display:flex;align-items:stretch}
+.card{position:relative;width:850px;height:643px;margin:0 0 68px 55px;background:#000;color:#fff;overflow:hidden;;--a:#0a6fc2}
+.stripe-l{position:absolute;left:0;top:0;bottom:0;width:14.02px;background:var(--a)}
+.stripe-b{position:absolute;left:0;right:0;bottom:0;height:39.1px;background:var(--a)}
+.head{position:absolute;left:0;right:0;top:0;height:113.9px;display:flex;align-items:stretch}
 .head::after{content:'';flex:1 1 0;min-width:0}
 .head .bar{flex:1 1 0;min-width:0;background:var(--a)}
 .dbox,.mese{flex:none}
-.dbox{display:flex;align-items:center;justify-content:center;padding:0 1.8cqw;border:.55cqw solid #fff;background:#000;
-  font-family:'Bebas Neue','Arial Narrow',sans-serif;font-weight:400;font-size:11.6cqw;line-height:1;white-space:nowrap;padding-top:.1em}
-.mese{display:flex;align-items:center;gap:1.8cqw;margin-left:2.4cqw;white-space:nowrap;line-height:1}
-.mese b{font-family:'Poppins Bold','Poppins',sans-serif;font-weight:700;font-size:6.4cqw;text-transform:uppercase}
-.mese span{font-family:'Bebas Neue Book','Bebas Neue',sans-serif;font-weight:400;font-size:7cqw;position:relative;top:.05em}
-.img{position:absolute;left:1.65cqw;right:.12cqw;top:13.4cqw;height:57.6cqw;background:#111;overflow:hidden}
-.img img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;display:block}
+.dbox{display:flex;align-items:center;justify-content:center;padding:0 15.3px;border:4.68px solid #fff;background:#000;
+  font-family:'Bebas Neue','Arial Narrow',sans-serif;font-weight:400;font-size:98.6px;line-height:1;white-space:nowrap;padding-top:.1em}
+.mese{display:flex;align-items:center;margin-left:20.4px;white-space:nowrap;line-height:1}
+.mese b{font-family:'Poppins Bold','Poppins',sans-serif;font-weight:700;font-size:54.4px;text-transform:uppercase}
+.mese span{margin-left:15.3px;font-family:'Bebas Neue Book','Bebas Neue',sans-serif;font-weight:400;font-size:59.5px;position:relative;top:.05em}
+.img{position:absolute;left:14.02px;right:1.02px;top:113.9px;height:489.6px;background:#111;overflow:hidden}
+.img img{position:absolute;left:0;top:0;right:0;bottom:0;width:100%;height:100%;object-fit:contain;display:block}
 .img img.err{display:none}
 .ph{width:100%;height:100%;background:linear-gradient(145deg,#000,var(--a))}
 
 /* ===== guida (solo con ?guida=1): aree del carosello in rosso e linee di divisione ===== */
-#guide{position:absolute;inset:0;pointer-events:none;display:none}
+#guide{position:absolute;left:0;top:0;right:0;bottom:0;pointer-events:none;display:none}
 #guide i{position:absolute;background:rgba(255,0,0,.45);outline:2px solid #fff}
 body.guida #guide{display:block}
 </style>
@@ -80,7 +80,8 @@ body.guida #guide{display:block}
 
 <script>
 const Q=new URLSearchParams(location.search);
-const DUR=+Q.get('durata')||210;                 // secondi per un giro completo dell'elenco (3:30)
+const VEL=+Q.get('velocita')||35;                 // velocita' in pixel al secondo (costante, qualunque sia il numero di eventi); piu' basso = piu' lento
+const DUR_FISSA=+Q.get('durata')||0;             // facoltativo: forza la durata di un giro in secondi                 // secondi per un giro completo dell'elenco (3:30)
 const PITCH=711, WINH=2440;                      // passo tra i riquadri e altezza della finestra di scorrimento (px)
 if(Q.get('guida')!==null) document.body.classList.add('guida');
 
@@ -146,7 +147,7 @@ function cardHTML(g){
 function fit(card){
   const db=card.querySelector('.dbox'), me=card.querySelector('.mese'), ml=parseFloat(getComputedStyle(me).marginLeft)||0;
   const room=card.clientWidth-2*0.02*card.clientWidth;
-  let size=11.6; while(size>4 && db.offsetWidth+ml+me.offsetWidth>room){size-=0.3; db.style.fontSize=size+'cqw';}
+  let size=98.6; while(size>34 && db.offsetWidth+ml+me.offsetWidth>room){size-=2.5; db.style.fontSize=size+'px';}
 }
 
 /* ===== COLONNA: un'unica animazione mostrata nelle 3 aree, sincronizzate al fotogramma ===== */
@@ -167,7 +168,7 @@ function build(list){
   stages.slice(1).forEach(s=>s.innerHTML=html);                   // stessa colonna nelle altre due aree
   stages.forEach(s=>{
     const a=s.querySelector('.track').animate([{transform:'translate3d(0,0,0)'},{transform:`translate3d(0,${-period}px,0)`}],
-      {duration:DUR*1000,iterations:Infinity,easing:'linear'});
+      {duration:(DUR_FISSA||period/VEL)*1000,iterations:Infinity,easing:'linear'});
     a.startTime=T0; anims.push(a);
   });
 }

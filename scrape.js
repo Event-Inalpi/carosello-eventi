@@ -34,12 +34,21 @@ async function fromSitemaps() {
 }
 
 async function fromListing() {
-  let chromium; try { ({ chromium } = require('playwright')); } catch { return { urls: new Set(), cards: new Map(), note: 'playwright non installato' }; }
+  const diag = {};
+  let chromium; try { ({ chromium } = require('playwright')); } catch { return { urls: new Set(), cards: new Map(), diag: {}, note: 'playwright non installato' }; }
   const urls = new Set(); let browser;
   try {
-    browser = await chromium.launch();
-    const page = await browser.newPage({ locale: 'it-IT' });
-    await page.goto(`${BASE}/eventi`, { waitUntil: 'networkidle', timeout: 60000 });
+    browser = await chromium.launch({ args: ['--disable-blink-features=AutomationControlled'] });
+    const ctx = await browser.newContext({ locale: 'it-IT', viewport: { width: 1440, height: 900 },
+      userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36' });
+    const page = await ctx.newPage();
+    // qualsiasi risposta (JSON/HTML) che nomina pagine evento le fa scoprire anche se non sono link nella pagina
+    page.on('response', async r => { try { const t = r.headers()['content-type'] || ''; if (/json|html|javascript|text/.test(t)) for (const m of (await r.text()).matchAll(/\/eventi\/[a-z0-9-]+-ae\d+/gi)) { const c = canon(m[0]); if (c) urls.add(c); } } catch {} });
+    const resp = await page.goto(`${BASE}/eventi`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+    diag.status = resp && resp.status(); diag.finalUrl = page.url();
+    await page.waitForLoadState('networkidle', { timeout: 30000 }).catch(() => {});
+    const ck = page.getByRole('button', { name: /accett|consent|ok|agree/i }); if (await ck.count()) await ck.first().click({ timeout: 3000 }).catch(() => {});
+    await page.waitForSelector('a[href*="/eventi/"]', { timeout: 20000 }).catch(() => {});
     let prev = -1;
     for (let i = 0; i < 40; i++) {
       const hrefs = await page.$$eval('a[href]', as => as.map(a => a.href));
@@ -50,6 +59,12 @@ async function fromListing() {
       if (await more.count()) await more.first().click().catch(() => {});
       await page.waitForTimeout(1200);
     }
+    diag.title = await page.title().catch(() => '');
+    const all = await page.$$eval('a[href]', as => as.map(a => a.getAttribute('href')));
+    diag.anchors = all.length; diag.sample = all.filter(h => /eventi|event|ticket/i.test(h)).slice(0, 15);
+    const html = await page.content(); diag.htmlLen = html.length;
+    for (const m of html.matchAll(/\/eventi\/[a-z0-9-]+-ae\d+/gi)) { const c = canon(m[0]); if (c) urls.add(c); }
+    diag.text = (await page.evaluate(() => document.body.innerText).catch(() => '')).replace(/\s+/g, ' ').slice(0, 300);
     // legge i riquadri dell'elenco: "10 OTT -> 11 OTT" (intervallo con freccia) o "17 OTT" (giorno singolo), con l'anno dal titolo del mese
     const raw = await page.evaluate(() => {
       const RE = /\/eventi\/[^\/?#]+-ae\d+/, MON = ['gen','feb','mar','apr','mag','giu','lug','ago','set','ott','nov','dic'];
@@ -85,8 +100,8 @@ async function fromListing() {
       let end = start; if (r.b) { const y2 = r.b[1] < r.a[1] ? y + 1 : y; end = iso(y2, r.b[1], r.b[0]); if (end < start) end = start; }
       const u = BASE + r.key; if (!cards.has(u)) cards.set(u, []); cards.get(u).push({ start, end });
     }
-    return { urls, cards };
-  } catch (e) { return { urls, cards: new Map(), note: 'errore elenco: ' + e.message }; }
+    return { urls, cards, diag };
+  } catch (e) { return { urls, cards: new Map(), diag, note: 'errore elenco: ' + e.message }; }
   finally { if (browser) await browser.close(); }
 }
 
@@ -215,7 +230,7 @@ async function pool(items, n, fn) { const q = [...items]; await Promise.all(Arra
   const st = { ok: false, lastRun: new Date().toISOString(), sources: {}, pages: 0, records: 0, warnings: [] };
   try {
     const [sm, li] = await Promise.all([fromSitemaps(), fromListing()]);
-    st.sources = { sitemap: sm.size, elenco: li.urls.size, riquadri: li.cards.size, ...(li.note && { nota: li.note }) };
+    st.sources = { sitemap: sm.size, elenco: li.urls.size, riquadri: li.cards.size, ...(li.note && { nota: li.note }) }; st.diag = li.diag;
     const urls = [...new Set([...sm, ...li.urls])];
     if (!urls.length) throw new Error("Nessuna pagina evento trovata ne' da sitemap ne' da elenco " + BASE + '/eventi');
     st.pages = urls.length;
@@ -266,6 +281,16 @@ async function pool(items, n, fn) { const q = [...items]; await Promise.all(Arra
     console.log(`OK: pagine ${st.pages}, record ${events.length}, avvisi ${st.warnings.length}`);
   } catch (e) {
     console.error('ERRORE:', e.message, JSON.stringify(st));
-    process.exit(1);          // il sito pubblicato resta com'e' (non viene sostituito con dati vuoti)
+    // lettura fallita: si mantengono gli ultimi dati buoni gia' pubblicati e si pubblica lo stato con la diagnosi
+    st.error = e.message; let prevData = null;
+    try {
+      const repo = process.env.GITHUB_REPOSITORY || 'Event-Inalpi/carosello-eventi'; const [o, r] = repo.split('/');
+      const txt = await (await fetch(`https://${o.toLowerCase()}.github.io/${r}/events.json?t=${Date.now()}`)).text();
+      if (Array.isArray(JSON.parse(txt)) && JSON.parse(txt).length) prevData = txt;
+    } catch {}
+    st.keptPrevious = !!prevData;
+    fs.mkdirSync(out, { recursive: true });
+    fs.writeFileSync(path.join(out, 'events.json'), prevData || '[]');
+    fs.writeFileSync(path.join(out, 'status.json'), JSON.stringify(st, null, 1));
   }
 })();
